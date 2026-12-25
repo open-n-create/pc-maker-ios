@@ -86,6 +86,7 @@ jobs:
           json.dump(d,open(p,"w"),indent=2)
           print("manifest patched")
           PYEOF
+          sed -i '' 's/public static ShadowResolution/public static UnityEngine.Rendering.Universal.ShadowResolution/g; s/return (ShadowResolution)0/return (UnityEngine.Rendering.Universal.ShadowResolution)0/g' $PROJ/Assets/Plugins/Assembly-CSharp-firstpass/UnityGraphicsBullshit.cs
           mkdir -p $PROJ/Assets/Editor
           cat > $PROJ/Assets/Editor/BuildTransplant.cs <<'CS'
           using UnityEditor; using UnityEngine;

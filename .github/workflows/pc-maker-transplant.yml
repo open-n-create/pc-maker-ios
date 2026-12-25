@@ -83,29 +83,30 @@ jobs:
           import json,pathlib
           p=pathlib.Path("/tmp/exported/ExportedProject/Packages/manifest.json")
           d=json.load(open(p)); d["dependencies"].pop("com.unity.modules.androidjni",None)
+          # Real packages replacing Cpp2IL dummy DLLs (UnityLinker NRE source)
+          d["dependencies"].update({
+            "com.unity.render-pipelines.universal": "14.0.11",
+            "com.unity.cinemachine": "2.9.7",
+            "com.unity.textmeshpro": "3.0.6",
+            "com.unity.ugui": "1.0.0",
+            "com.unity.timeline": "1.7.6",
+            "com.unity.burst": "1.8.12",
+            "com.unity.mathematics": "1.2.6",
+          })
           json.dump(d,open(p,"w"),indent=2)
-          print("manifest patched")
+          print("manifest patched with real packages")
           PYEOF
           sed -i '' 's/public static ShadowResolution/public static UnityEngine.Rendering.Universal.ShadowResolution/g; s/return (ShadowResolution)0/return (UnityEngine.Rendering.Universal.ShadowResolution)0/g' $PROJ/Assets/Plugins/Assembly-CSharp-firstpass/UnityGraphicsBullshit.cs
           # UnityLinker NRE fix: remove Cpp2IL dummy DLLs not referenced by scenes/source.
           # __Generated.dll is IL2CPP-internal (Unity.IL2CPP.Metadata) and must never ship.
-          for d in __Generated System.Runtime.CompilerServices.Unsafe NaughtyAttributes.Test NativeGallery.Runtime; do rm -f "$PROJ/Assets/Plugins/$d.dll" "$PROJ/Assets/Plugins/$d.dll.meta"; done
+          for d in __Generated System.Runtime.CompilerServices.Unsafe NaughtyAttributes.Test NativeGallery.Runtime Cinemachine Unity.Burst Unity.Mathematics Unity.RenderPipeline.Universal.ShaderLibrary Unity.RenderPipelines.Core.Runtime Unity.RenderPipelines.Universal.Runtime Unity.TextMeshPro Unity.Timeline UnityEngine.UI; do rm -f "$PROJ/Assets/Plugins/$d.dll" "$PROJ/Assets/Plugins/$d.dll.meta"; done
           ls $PROJ/Assets/Plugins/*.dll | tee -a /tmp/probe.txt
           cat > $PROJ/Assets/link.xml <<'XML'
           <linker>
-            <assembly fullname="Cinemachine" preserve="all"/>
-            <assembly fullname="Unity.RenderPipelines.Universal.Runtime" preserve="all"/>
-            <assembly fullname="Unity.RenderPipelines.Core.Runtime" preserve="all"/>
-            <assembly fullname="Unity.TextMeshPro" preserve="all"/>
-            <assembly fullname="UnityEngine.UI" preserve="all"/>
             <assembly fullname="UnityFx.Outline" preserve="all"/>
             <assembly fullname="UnityFx.Outline.URP" preserve="all"/>
             <assembly fullname="Unified.Universal.Blur" preserve="all"/>
             <assembly fullname="NaughtyAttributes.Core" preserve="all"/>
-            <assembly fullname="Unity.RenderPipeline.Universal.ShaderLibrary" preserve="all"/>
-            <assembly fullname="Unity.Timeline" preserve="all"/>
-            <assembly fullname="Unity.Burst" preserve="all"/>
-            <assembly fullname="Unity.Mathematics" preserve="all"/>
           </linker>
           XML
           mkdir -p $PROJ/Assets/Editor
@@ -129,6 +130,84 @@ jobs:
             }
           }
           CS
+      - name: Unity import (resolve real packages)
+        timeout-minutes: 20
+        continue-on-error: true
+        run: |
+          UNITY_APP=$(find /Applications -maxdepth 6 -name "Unity.app" | head -1)
+          "$UNITY_APP/Contents/MacOS/Unity" -batchmode -nographics -quit -projectPath /tmp/exported/ExportedProject -buildTarget iOS -logFile /tmp/unity-import.log; echo "import exit=$?" | tee -a /tmp/probe.txt
+          grep -E "error CS|Package Manager|Failed to resolve|Cannot find" /tmp/unity-import.log | head -40 | tee -a /tmp/probe.txt || true
+          ls /tmp/exported/ExportedProject/Library/PackageCache 2>/dev/null | tee -a /tmp/probe.txt || echo "no PackageCache" | tee -a /tmp/probe.txt
+      - name: GUID remap dummy-DLL script refs to real package scripts
+        run: |
+          python3 - <<'PYEOF' | tee -a /tmp/probe.txt
+          import re,glob,pathlib,collections
+          proj=pathlib.Path("/tmp/exported/ExportedProject")
+          # class name -> [(guid,path)] from resolved packages
+          byclass=collections.defaultdict(list)
+          for meta in glob.glob(str(proj/"Library/PackageCache/**/*.cs.meta"),recursive=True):
+              cs=meta[:-5]
+              try: src=pathlib.Path(cs).read_text(errors='replace')
+              except: continue
+              gm=re.search(r'guid: ([0-9a-f]{32})',pathlib.Path(meta).read_text(errors='replace'))
+              if not gm: continue
+              for cls in re.findall(r'\bclass\s+(\w+)',src):
+                  byclass[cls].append((gm.group(1),cs))
+          def pick(cls,hint):
+              cands=byclass.get(cls,[])
+              if not cands: return None
+              def score(c):
+                  g,path=c; s=0
+                  if hint and hint in path: s+=4
+                  if '/Runtime/' in path: s+=2
+                  if '/Editor/' in path or 'Test' in path or 'Sample' in path: s-=5
+                  if pathlib.Path(path).stem==cls: s+=3
+                  return s
+              return max(cands,key=score)[0]
+          # old dummy-DLL fileID -> (real class, package path hint); identified from serialized fields
+          table={
+           '-765806418':('Image','ugui'),'1392445389':('Button','ugui'),'1367256648':('ScrollRect','ugui'),
+           '-146154839':('RectMask2D','ugui'),'-2061169968':('Scrollbar','ugui'),'-405508275':('HorizontalLayoutGroup','ugui'),
+           '1297475563':('VerticalLayoutGroup','ugui'),'-1200242548':('Mask','ugui'),'1301386320':('GraphicRaycaster','ugui'),
+           '1980459831':('CanvasScaler','ugui'),'1741964061':('ContentSizeFitter','ugui'),'-113659843':('Slider','ugui'),
+           '1077351063':('StandaloneInputModule','ugui'),'-1254083943':('AspectRatioFitter','ugui'),
+           '-98529514':('RawImage','ugui'),'-619905303':('EventSystem','ugui'),
+           '1453722849':('TextMeshProUGUI','textmeshpro'),'-667331979':('TMP_FontAsset','textmeshpro'),
+           '938447500':('UniversalAdditionalCameraData','universal'),'1520420858':('Volume','render-pipelines.core'),
+           '250344640':('VolumeProfile','render-pipelines.core'),
+           '-549186028':('UniversalRenderPipelineAsset','universal'),'-1575395517':('UniversalRendererData','universal'),
+           '474283971':('UniversalRenderPipelineGlobalSettings','universal'),'304953222':('PostProcessData','universal'),
+           '2046858975':('ScreenSpaceAmbientOcclusion','universal'),'-1142122322':('ChannelMixer','universal'),
+           '-1728269046':('ColorAdjustments','universal'),'224828655':('MotionBlur','universal'),
+           '565963466':('Vignette','universal'),'-2085558323':('DepthOfField','universal'),
+           '464656391':('Bloom','universal'),'640956576':('Tonemapping','universal'),'282247082':('LiftGammaGain','universal'),
+           '-1223560802':('CinemachineVirtualCamera','cinemachine'),'246809616':('CinemachineBrain','cinemachine'),
+           '-1777913960':('CinemachineTransposer','cinemachine'),'1458643335':('CinemachineComposer','cinemachine'),
+           '-585536700':('NoiseSettings','cinemachine'),
+          }
+          oldguids={'d3e719b59ab71ba3f6b398058c866280','67dfb1fdfb2b407222eda8e23ac8b724','c88ab7b37c4f350242674d2efd621c19','57c9a3e5193e26c4b968cc86e528416d','248a19188c2dffaa949fefc5fd6f973a','1f79187d04fa6fdd168e19d4bafe7dfa'}
+          resolved={}
+          for fid,(cls,hint) in table.items():
+              g=pick(cls,hint); resolved[fid]=g
+              print("remap",fid,cls,"->",g)
+          total=0; unresolved=collections.Counter()
+          for pat in ["Assets/**/*.unity","Assets/**/*.prefab","Assets/**/*.asset"]:
+              for f in glob.glob(str(proj/pat),recursive=True):
+                  txt=pathlib.Path(f).read_text(errors='replace'); orig=txt
+                  def sub(m):
+                      global total
+                      fid,guid=m.group(1),m.group(2)
+                      if guid not in oldguids: return m.group(0)
+                      g=resolved.get(fid)
+                      if not g:
+                          unresolved[(fid,guid)]+=1; return m.group(0)
+                      total+=1
+                      return "m_Script: {fileID: 11500000, guid: %s, type: 3}"%g
+                  txt=re.sub(r'm_Script: \{fileID: (-?\d+), guid: ([0-9a-f]{32}), type: 3\}',sub,txt)
+                  if txt!=orig: pathlib.Path(f).write_text(txt)
+          print("GUID remap total refs rewritten:",total)
+          print("unresolved dummy refs:",dict(unresolved))
+          PYEOF
       - name: Unity import + iOS build (Splash+Menu prototype)
         timeout-minutes: 25
         continue-on-error: true

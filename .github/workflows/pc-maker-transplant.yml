@@ -1,0 +1,143 @@
+name: pc-maker-transplant
+on:
+  workflow_dispatch:
+jobs:
+  transplant:
+    runs-on: macos-latest
+    timeout-minutes: 55
+    env:
+      UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+      UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+    steps:
+      - name: Download Unity 2022.3.62f3 + iOS module
+        timeout-minutes: 15
+        run: |
+          curl -L --fail -o /tmp/Unity.pkg https://download.unity3d.com/download_unity/96770f904ca7/MacEditorInstallerArm64/Unity-2022.3.62f3.pkg
+          curl -L --fail -o /tmp/Unity-iOS.pkg https://download.unity3d.com/download_unity/96770f904ca7/MacEditorTargetInstaller/UnitySetup-iOS-Support-for-Editor-2022.3.62f3.pkg
+          ls -lh /tmp/*.pkg | tee /tmp/probe.txt
+      - name: Install Unity + iOS module
+        timeout-minutes: 12
+        run: |
+          sudo installer -pkg /tmp/Unity.pkg -target /
+          sudo installer -pkg /tmp/Unity-iOS.pkg -target /
+          ls /Applications/Unity/PlaybackEngines/iOSSupport | tee -a /tmp/probe.txt
+      - name: Activate Personal license (direct Licensing Client)
+        timeout-minutes: 8
+        continue-on-error: true
+        run: |
+          CLIENT=$(find /Applications/Unity -type f -name "Unity.Licensing.Client" 2>/dev/null | head -1)
+          "$CLIENT" --activate-ulf --username="$UNITY_EMAIL" --password="$UNITY_PASSWORD" --include-personal > /tmp/licensing-raw.log 2>&1; echo "activate exit=$?" | tee -a /tmp/probe.txt
+          python3 - <<'PYEOF'
+          import os,pathlib,re
+          raw=pathlib.Path('/tmp/licensing-raw.log').read_text(errors='replace')
+          for s in [os.environ.get('UNITY_EMAIL',''),os.environ.get('UNITY_PASSWORD','')]:
+              if s: raw=raw.replace(s,'<redacted>')
+          raw=re.sub(r'.*::add-mask::.*','<redacted>',raw)
+          pathlib.Path('/tmp/unity-activate.log').write_text(raw)
+          PYEOF
+          rm -f /tmp/licensing-raw.log; grep -i "successfully activated" /tmp/unity-activate.log | tee -a /tmp/probe.txt || tail -5 /tmp/unity-activate.log
+      - name: Fetch PC Maker XAPK and merge splits
+        timeout-minutes: 10
+        run: |
+          python3 - <<'PYEOF'
+          import json,urllib.request,zipfile,os,hashlib
+          req=urllib.request.Request("https://tapi.pureapk.com/v3/get_app_his_version?package_name=com.SpeedWaGoon.NewPC",headers={"Ual-Access-Businessid":"projecta","Ual-Access-ProjectA":'{"device_info":{"os_ver":"34"}}',"User-Agent":"Mozilla/5.0"})
+          d=json.load(urllib.request.urlopen(req,timeout=60))
+          v=d["version_list"][0]; print(v["version_name"],v["asset"]["size"])
+          url=v["asset"].get("url") or v["asset"].get("download_url")
+          print("asset keys",sorted(v["asset"].keys()))
+          urllib.request.urlretrieve(url,"/tmp/pc-maker.xapk")
+          print("xapk bytes",os.path.getsize("/tmp/pc-maker.xapk"))
+          os.makedirs("/tmp/merged",exist_ok=True)
+          with zipfile.ZipFile("/tmp/pc-maker.xapk") as z:
+              apks=[n for n in z.namelist() if n.endswith(".apk")]
+              print("splits",apks)
+              for n in apks: z.extract(n,"/tmp/splits")
+          for n in apks:
+              with zipfile.ZipFile("/tmp/splits/"+n) as z: z.extractall("/tmp/merged")
+          with zipfile.ZipFile("/tmp/pc-maker-merged.apk","w",zipfile.ZIP_STORED) as z:
+              for root,dirs,files in os.walk("/tmp/merged"):
+                  if "META-INF" in root: continue
+                  for f in files:
+                      p=os.path.join(root,f); z.write(p,os.path.relpath(p,"/tmp/merged"))
+          print("merged bytes",os.path.getsize("/tmp/pc-maker-merged.apk"))
+          PYEOF
+      - name: AssetRipper export Unity project
+        timeout-minutes: 12
+        run: |
+          curl -L --fail -o /tmp/ar.tar.xz https://github.com/AssetRipper/AssetRipper/releases/download/2.0.0/AssetRipper_mac_arm64.tar.xz
+          mkdir -p /tmp/ar && tar xf /tmp/ar.tar.xz -C /tmp/ar && ls /tmp/ar
+          cd /tmp/ar && (./AssetRipper.GUI.Free --headless --port 18080 > /tmp/ar.log 2>&1 & echo $! > /tmp/ar.pid)
+          for i in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:18080/ && break; sleep 1; done
+          curl -s -X POST -d "Path=/tmp/pc-maker-merged.apk" http://127.0.0.1:18080/LoadFile -o /dev/null -w "load %{http_code}\n" | tee -a /tmp/probe.txt
+          mkdir -p /tmp/exported
+          curl -s -X POST -d "Path=/tmp/exported" http://127.0.0.1:18080/Export/UnityProject -o /dev/null -w "export %{http_code}\n" | tee -a /tmp/probe.txt
+          kill $(cat /tmp/ar.pid) || true
+          grep -E "IL2Cpp|Finished exporting|Cpp2IL" /tmp/ar.log | head -10 | tee -a /tmp/probe.txt
+          ls /tmp/exported/ExportedProject/Assets/Scenes | tee -a /tmp/probe.txt
+          du -sh /tmp/exported/ExportedProject | tee -a /tmp/probe.txt
+      - name: Patch project for iOS prototype build
+        run: |
+          PROJ=/tmp/exported/ExportedProject
+          python3 - <<'PYEOF'
+          import json,pathlib
+          p=pathlib.Path("/tmp/exported/ExportedProject/Packages/manifest.json")
+          d=json.load(open(p)); d["dependencies"].pop("com.unity.modules.androidjni",None)
+          json.dump(d,open(p,"w"),indent=2)
+          print("manifest patched")
+          PYEOF
+          mkdir -p $PROJ/Assets/Editor
+          cat > $PROJ/Assets/Editor/BuildTransplant.cs <<'CS'
+          using UnityEditor; using UnityEngine;
+          public class BuildTransplant {
+            public static void IOS() {
+              PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.iOS, "com.speedwagoon.newpc");
+              PlayerSettings.SetScriptingBackend(BuildTargetGroup.iOS, ScriptingImplementation.IL2CPP);
+              PlayerSettings.SetArchitecture(BuildTargetGroup.iOS, 1);
+              PlayerSettings.iOS.targetOSVersionString = "13.0";
+              var opts = new BuildPlayerOptions {
+                scenes = new string[]{"Assets/Scenes/SplashScreen.unity","Assets/Scenes/Menu Scene.unity"},
+                locationPathName = "/tmp/TransplantXcode",
+                target = BuildTarget.iOS,
+                options = BuildOptions.None };
+              var report = BuildPipeline.BuildPlayer(opts);
+              Debug.Log("BUILD RESULT: " + report.summary.result + " errors=" + report.summary.totalErrors + " size=" + report.summary.totalSize);
+            }
+          }
+          CS
+      - name: Unity import + iOS build (Splash+Menu prototype)
+        timeout-minutes: 25
+        continue-on-error: true
+        run: |
+          UNITY_APP=$(find /Applications -maxdepth 6 -name "Unity.app" | head -1)
+          "$UNITY_APP/Contents/MacOS/Unity" -batchmode -nographics -quit -projectPath /tmp/exported/ExportedProject -buildTarget iOS -executeMethod BuildTransplant.IOS -logFile /tmp/unity-build.log; echo "build exit=$?" | tee -a /tmp/probe.txt
+          grep -E "BUILD RESULT|error CS|Scripts have compiler errors|Build completed|Exception" /tmp/unity-build.log | head -60 | tee -a /tmp/probe.txt
+          ls /tmp/TransplantXcode 2>/dev/null | tee -a /tmp/probe.txt || echo "no Xcode project" | tee -a /tmp/probe.txt
+          du -sh /tmp/TransplantXcode 2>/dev/null | tee -a /tmp/probe.txt || true
+      - name: Scrub logs
+        if: always()
+        run: |
+          python3 - <<'PYEOF'
+          import os,pathlib,re,glob
+          for name in glob.glob('/tmp/*.log')+['/tmp/probe.txt']:
+              p=pathlib.Path(name)
+              if not p.exists(): continue
+              t=p.read_text(errors='replace')
+              for s in [os.environ.get('UNITY_EMAIL',''),os.environ.get('UNITY_PASSWORD','')]:
+                  if s: t=t.replace(s,'<redacted>')
+              t=re.sub(r'.*::add-mask::.*','<redacted>',t)
+              p.write_text(t)
+          PYEOF
+          tail -100 /tmp/unity-build.log > /tmp/unity-build-tail.log 2>/dev/null || true
+          grep -E "error CS" /tmp/unity-build.log 2>/dev/null | head -100 > /tmp/compile-errors.log || true
+      - name: Upload logs only (no game assets)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pc-maker-transplant-logs
+          path: |
+            /tmp/probe.txt
+            /tmp/unity-activate.log
+            /tmp/unity-build-tail.log
+            /tmp/compile-errors.log
+          if-no-files-found: ignore

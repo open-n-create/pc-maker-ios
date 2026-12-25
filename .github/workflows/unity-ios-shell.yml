@@ -48,6 +48,24 @@ jobs:
             echo "== UnityFramework binaries ==" | tee -a /tmp/probe.txt
             find "$d" -name "UnityFramework*" -type f -exec ls -lh {} \; -exec shasum -a 256 {} \; 2>/dev/null | head -40 | tee -a /tmp/probe.txt
           done
+      - name: Setup Node 24 (unity-cli requirement)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Headless Personal activation (unity-cli)
+        timeout-minutes: 8
+        env:
+          UNITY_USERNAME: ${{ secrets.UNITY_EMAIL }}
+        run: |
+          # Pinned third-party CLI; only runs with Brandon's approval.
+          # It tries Unity's official CLI first, then Unity.Licensing.Client
+          # with UNITY_USERNAME/UNITY_PASSWORD to activate Personal headless.
+          npm install -g @rage-against-the-pixel/unity-cli@4.2.6
+          node --version | tee -a /tmp/probe.txt
+          unity-cli activate-license --license personal 2>&1 | tee /tmp/unity-cli-activate.log
+          echo "unity-cli activate exit=${PIPESTATUS[0]}" | tee -a /tmp/probe.txt
+          unity-cli license-context 2>&1 | tee -a /tmp/probe.txt || true
+        continue-on-error: true
       - name: License activation attempts
         timeout-minutes: 8
         run: |
@@ -107,6 +125,7 @@ jobs:
             /tmp/*.alf
             /tmp/unity-alf.log
             /tmp/unity-activate.log
+            /tmp/unity-cli-activate.log
             /tmp/unity-create.log
             /tmp/unity-build.log
           if-no-files-found: ignore

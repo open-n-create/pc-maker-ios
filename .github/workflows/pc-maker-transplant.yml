@@ -87,6 +87,23 @@ jobs:
           print("manifest patched")
           PYEOF
           sed -i '' 's/public static ShadowResolution/public static UnityEngine.Rendering.Universal.ShadowResolution/g; s/return (ShadowResolution)0/return (UnityEngine.Rendering.Universal.ShadowResolution)0/g' $PROJ/Assets/Plugins/Assembly-CSharp-firstpass/UnityGraphicsBullshit.cs
+          # UnityLinker NRE fix: remove Cpp2IL dummy DLLs not referenced by scenes/source.
+          # __Generated.dll is IL2CPP-internal (Unity.IL2CPP.Metadata) and must never ship.
+          for d in __Generated Unity.RenderPipeline.Universal.ShaderLibrary System.Runtime.CompilerServices.Unsafe NaughtyAttributes.Test Unity.Burst Unity.Mathematics Unity.Timeline NativeGallery.Runtime; do rm -f "$PROJ/Assets/Plugins/$d.dll" "$PROJ/Assets/Plugins/$d.dll.meta"; done
+          ls $PROJ/Assets/Plugins/*.dll | tee -a /tmp/probe.txt
+          cat > $PROJ/Assets/link.xml <<'XML'
+          <linker>
+            <assembly fullname="Cinemachine" preserve="all"/>
+            <assembly fullname="Unity.RenderPipelines.Universal.Runtime" preserve="all"/>
+            <assembly fullname="Unity.RenderPipelines.Core.Runtime" preserve="all"/>
+            <assembly fullname="Unity.TextMeshPro" preserve="all"/>
+            <assembly fullname="UnityEngine.UI" preserve="all"/>
+            <assembly fullname="UnityFx.Outline" preserve="all"/>
+            <assembly fullname="UnityFx.Outline.URP" preserve="all"/>
+            <assembly fullname="Unified.Universal.Blur" preserve="all"/>
+            <assembly fullname="NaughtyAttributes.Core" preserve="all"/>
+          </linker>
+          XML
           mkdir -p $PROJ/Assets/Editor
           cat > $PROJ/Assets/Editor/BuildTransplant.cs <<'CS'
           using UnityEditor; using UnityEngine;
@@ -97,6 +114,7 @@ jobs:
               PlayerSettings.SetArchitecture(BuildTargetGroup.iOS, 1);
               PlayerSettings.iOS.targetOSVersionString = "13.0";
               PlayerSettings.SetManagedStrippingLevel(BuildTargetGroup.iOS, ManagedStrippingLevel.Disabled);
+              PlayerSettings.stripEngineCode = false;
               var opts = new BuildPlayerOptions {
                 scenes = new string[]{"Assets/Scenes/SplashScreen.unity","Assets/Scenes/Menu Scene.unity"},
                 locationPathName = "/tmp/TransplantXcode",
@@ -131,6 +149,7 @@ jobs:
               p.write_text(t)
           PYEOF
           tail -100 /tmp/unity-build.log > /tmp/unity-build-tail.log 2>/dev/null || true
+          grep -B5 -A40 -E "ManagedStripped|NullReferenceException|UnityLinker" /tmp/unity-build.log 2>/dev/null | head -300 > /tmp/unity-build-context.log || true
           grep -E "error CS" /tmp/unity-build.log 2>/dev/null | head -100 > /tmp/compile-errors.log || true
       - name: Upload logs only (no game assets)
         if: always()
@@ -141,5 +160,6 @@ jobs:
             /tmp/probe.txt
             /tmp/unity-activate.log
             /tmp/unity-build-tail.log
+            /tmp/unity-build-context.log
             /tmp/compile-errors.log
           if-no-files-found: ignore

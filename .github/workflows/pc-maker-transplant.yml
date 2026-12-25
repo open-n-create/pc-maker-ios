@@ -99,16 +99,61 @@ jobs:
           sed -i '' 's/public static ShadowResolution/public static UnityEngine.Rendering.Universal.ShadowResolution/g; s/return (ShadowResolution)0/return (UnityEngine.Rendering.Universal.ShadowResolution)0/g' $PROJ/Assets/Plugins/Assembly-CSharp-firstpass/UnityGraphicsBullshit.cs
           # UnityLinker NRE fix: remove Cpp2IL dummy DLLs not referenced by scenes/source.
           # __Generated.dll is IL2CPP-internal (Unity.IL2CPP.Metadata) and must never ship.
-          for d in __Generated System.Runtime.CompilerServices.Unsafe NaughtyAttributes.Test NativeGallery.Runtime Cinemachine Unity.Burst Unity.Mathematics Unity.RenderPipeline.Universal.ShaderLibrary Unity.RenderPipelines.Core.Runtime Unity.RenderPipelines.Universal.Runtime Unity.TextMeshPro Unity.Timeline UnityEngine.UI; do rm -f "$PROJ/Assets/Plugins/$d.dll" "$PROJ/Assets/Plugins/$d.dll.meta"; done
+          for d in __Generated System.Runtime.CompilerServices.Unsafe NaughtyAttributes.Test NativeGallery.Runtime Cinemachine Unity.Burst Unity.Mathematics Unity.RenderPipeline.Universal.ShaderLibrary Unity.RenderPipelines.Core.Runtime Unity.RenderPipelines.Universal.Runtime Unity.TextMeshPro Unity.Timeline UnityEngine.UI NaughtyAttributes.Core Unified.Universal.Blur UnityFx.Outline UnityFx.Outline.URP; do rm -f "$PROJ/Assets/Plugins/$d.dll" "$PROJ/Assets/Plugins/$d.dll.meta"; done
           ls $PROJ/Assets/Plugins/*.dll | tee -a /tmp/probe.txt
           cat > $PROJ/Assets/link.xml <<'XML'
-          <linker>
-            <assembly fullname="UnityFx.Outline" preserve="all"/>
-            <assembly fullname="UnityFx.Outline.URP" preserve="all"/>
-            <assembly fullname="Unified.Universal.Blur" preserve="all"/>
-            <assembly fullname="NaughtyAttributes.Core" preserve="all"/>
-          </linker>
+          <linker></linker>
           XML
+          mkdir -p $PROJ/Assets/Plugins/Stubs
+          cat > $PROJ/Assets/Plugins/Stubs/OutlineSettings.cs <<'CS'
+          using UnityEngine;
+          namespace NaughtyAttributes { }
+          namespace UnityFx.Outline {
+            public class OutlineSettings : ScriptableObject {
+              public float widthNormalize; public Color _outlineColor; public float _outlineWidth;
+              public float _outlineIntensity; public float _outlineAlphaCutoff; public int _outlineMode;
+            }
+          }
+          CS
+          printf 'fileFormatVersion: 2\nguid: a1111111111111111111111111111111\nMonoImporter:\n  externalObjects: {}\n  serializedVersion: 2\n  defaultReferences: []\n  executionOrder: 0\n  icon: {instanceID: 0}\n  userData:\n  assetBundleName:\n  assetBundleVariant:\n' > $PROJ/Assets/Plugins/Stubs/OutlineSettings.cs.meta
+          cat > $PROJ/Assets/Plugins/Stubs/OutlineResources.cs <<'CS'
+          using UnityEngine;
+          namespace UnityFx.Outline {
+            public class OutlineResources : ScriptableObject { public Shader _renderShader; public Shader _outlineShader; }
+          }
+          CS
+          printf 'fileFormatVersion: 2\nguid: a2222222222222222222222222222222\nMonoImporter:\n  externalObjects: {}\n  serializedVersion: 2\n  defaultReferences: []\n  executionOrder: 0\n  icon: {instanceID: 0}\n  userData:\n  assetBundleName:\n  assetBundleVariant:\n' > $PROJ/Assets/Plugins/Stubs/OutlineResources.cs.meta
+          cat > $PROJ/Assets/Plugins/Stubs/OutlineRendererFeature.cs <<'CS'
+          using UnityEngine;
+          using UnityEngine.Rendering.Universal;
+          namespace UnityFx.Outline.URP {
+            [System.Serializable] public class OutlineSettingsData {
+              public UnityFx.Outline.OutlineSettings _outlineSettings; public Color _outlineColor;
+              public float _outlineWidth; public float _outlineIntensity; public float _outlineAlphaCutoff;
+              public int _outlineMode; public int _filterMode; public LayerMask _layerMask; public uint _renderingLayerMask;
+            }
+            public class OutlineRendererFeature : ScriptableRendererFeature {
+              public UnityFx.Outline.OutlineResources _outlineResources; public OutlineSettingsData _outlineSettings;
+              public RenderPassEvent _renderPassEvent; public string[] _shaderPassNames;
+              public override void Create() {}
+              public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData) {}
+            }
+          }
+          CS
+          printf 'fileFormatVersion: 2\nguid: a3333333333333333333333333333333\nMonoImporter:\n  externalObjects: {}\n  serializedVersion: 2\n  defaultReferences: []\n  executionOrder: 0\n  icon: {instanceID: 0}\n  userData:\n  assetBundleName:\n  assetBundleVariant:\n' > $PROJ/Assets/Plugins/Stubs/OutlineRendererFeature.cs.meta
+          cat > $PROJ/Assets/Plugins/Stubs/UniversalBlurFeature.cs <<'CS'
+          using UnityEngine;
+          using UnityEngine.Rendering.Universal;
+          namespace Unified.Universal.Blur {
+            public class UniversalBlurFeature : ScriptableRendererFeature {
+              public Material passMaterial; public int passIndex; public RenderPassEvent injectionPoint;
+              public float intensity; public int downsample; public float scale; public int iterations;
+              public override void Create() {}
+              public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData) {}
+            }
+          }
+          CS
+          printf 'fileFormatVersion: 2\nguid: a4444444444444444444444444444444\nMonoImporter:\n  externalObjects: {}\n  serializedVersion: 2\n  defaultReferences: []\n  executionOrder: 0\n  icon: {instanceID: 0}\n  userData:\n  assetBundleName:\n  assetBundleVariant:\n' > $PROJ/Assets/Plugins/Stubs/UniversalBlurFeature.cs.meta
           mkdir -p $PROJ/Assets/Editor
           cat > $PROJ/Assets/Editor/BuildTransplant.cs <<'CS'
           using UnityEditor; using UnityEngine;
@@ -184,11 +229,16 @@ jobs:
            '-1223560802':('CinemachineVirtualCamera','cinemachine'),'246809616':('CinemachineBrain','cinemachine'),
            '-1777913960':('CinemachineTransposer','cinemachine'),'1458643335':('CinemachineComposer','cinemachine'),
            '-585536700':('NoiseSettings','cinemachine'),
+           '708705254':('Text','ugui'),'2109663825':('Toggle','ugui'),'1584280941':('Toggle','ugui'),
+           '1679637790':('LayoutElement','ugui'),'-1620774994':('TMP_InputField','textmeshpro'),
+           '-1431003440':('UniversalAdditionalLightData','universal'),'-1862395651':('EventTrigger','ugui'),
+           '-175841425':('guid:a1111111111111111111111111111111',''),'-1800944521':('guid:a2222222222222222222222222222222',''),
+           '1710994594':('guid:a3333333333333333333333333333333',''),'-1598059813':('guid:a4444444444444444444444444444444',''),
           }
-          oldguids={'d3e719b59ab71ba3f6b398058c866280','67dfb1fdfb2b407222eda8e23ac8b724','c88ab7b37c4f350242674d2efd621c19','57c9a3e5193e26c4b968cc86e528416d','248a19188c2dffaa949fefc5fd6f973a','1f79187d04fa6fdd168e19d4bafe7dfa'}
+          oldguids={'c407a03eba7ee4919bd38fab31217c72','f2c0cf0781105ce9e3de88fab32e9582','490754a642a66baec2900e84ab6bdd67','d3e719b59ab71ba3f6b398058c866280','67dfb1fdfb2b407222eda8e23ac8b724','c88ab7b37c4f350242674d2efd621c19','57c9a3e5193e26c4b968cc86e528416d','248a19188c2dffaa949fefc5fd6f973a','1f79187d04fa6fdd168e19d4bafe7dfa'}
           resolved={}
           for fid,(cls,hint) in table.items():
-              g=pick(cls,hint); resolved[fid]=g
+              g=cls[5:] if cls.startswith('guid:') else pick(cls,hint); resolved[fid]=g
               print("remap",fid,cls,"->",g)
           total=0; unresolved=collections.Counter()
           for pat in ["Assets/**/*.unity","Assets/**/*.prefab","Assets/**/*.asset"]:

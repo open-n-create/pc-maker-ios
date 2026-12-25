@@ -101,11 +101,11 @@ jobs:
           UNITY_APP=$(find /Applications -maxdepth 6 -name "Unity.app" | head -1)
           mkdir -p /tmp/ShellProj/Assets/Editor
           cat > /tmp/ShellProj/Assets/Editor/Build.cs <<'CS'
-          using UnityEditor;
+          using UnityEditor; using UnityEditor.SceneManagement;
           public class Build {
-            public static void IOS() {
+            public static void IOS() { var scene=EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single); System.IO.Directory.CreateDirectory("Assets/Scenes"); EditorSceneManager.SaveScene(scene,"Assets/Scenes/Main.unity");
               var opts = new BuildPlayerOptions {
-                scenes = new string[0],
+                scenes = new string[]{"Assets/Scenes/Main.unity"},
                 locationPathName = "/tmp/ShellXcode",
                 target = BuildTarget.iOS,
                 options = BuildOptions.None };

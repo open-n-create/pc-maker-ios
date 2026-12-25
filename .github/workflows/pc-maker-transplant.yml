@@ -96,6 +96,7 @@ jobs:
               PlayerSettings.SetScriptingBackend(BuildTargetGroup.iOS, ScriptingImplementation.IL2CPP);
               PlayerSettings.SetArchitecture(BuildTargetGroup.iOS, 1);
               PlayerSettings.iOS.targetOSVersionString = "13.0";
+              PlayerSettings.SetManagedStrippingLevel(BuildTargetGroup.iOS, ManagedStrippingLevel.Disabled);
               var opts = new BuildPlayerOptions {
                 scenes = new string[]{"Assets/Scenes/SplashScreen.unity","Assets/Scenes/Menu Scene.unity"},
                 locationPathName = "/tmp/TransplantXcode",

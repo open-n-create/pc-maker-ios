@@ -48,23 +48,28 @@ jobs:
             echo "== UnityFramework binaries ==" | tee -a /tmp/probe.txt
             find "$d" -name "UnityFramework*" -type f -exec ls -lh {} \; -exec shasum -a 256 {} \; 2>/dev/null | head -40 | tee -a /tmp/probe.txt
           done
-      - name: Setup Node 24 (unity-cli requirement)
-        uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - name: Headless Personal activation (unity-cli)
+      - name: Headless Personal activation (direct Licensing Client, equals form)
         timeout-minutes: 8
-        env:
-          UNITY_USERNAME: ${{ secrets.UNITY_EMAIL }}
         run: |
-          # Pinned third-party CLI; only runs with Brandon's approval.
-          # It tries Unity's official CLI first, then Unity.Licensing.Client
-          # with UNITY_USERNAME/UNITY_PASSWORD to activate Personal headless.
-          npm install -g @rage-against-the-pixel/unity-cli@4.2.6
-          node --version | tee -a /tmp/probe.txt
-          unity-cli activate-license --license personal > /tmp/unity-cli-raw.log 2>&1; CLI_EXIT=$?; grep -v '::add-mask::' /tmp/unity-cli-raw.log | sed -E 's/Response file not found .*/Response file parse error (redacted)/' > /tmp/unity-cli-activate.log; cat /tmp/unity-cli-activate.log; test $CLI_EXIT -eq 0
-          echo "unity-cli activate exit=$CLI_EXIT" | tee -a /tmp/probe.txt
-          unity-cli license-context 2>&1 | tee -a /tmp/probe.txt || true
+          CLIENT=$(find /Applications/Unity -type f -name "Unity.Licensing.Client" 2>/dev/null | head -1)
+          echo "licensing client found: $([ -n "$CLIENT" ] && echo yes || echo no)" | tee -a /tmp/probe.txt
+          if [ -n "$CLIENT" ]; then
+            "$CLIENT" --activate-ulf --username="$UNITY_EMAIL" --password="$UNITY_PASSWORD" --include-personal > /tmp/licensing-raw.log 2>&1; CLI_EXIT=$?
+          else
+            echo "Unity.Licensing.Client not found under /Applications/Unity" > /tmp/licensing-raw.log; CLI_EXIT=127
+          fi
+          python3 - <<'PYEOF'
+          import os, pathlib, re
+          raw=pathlib.Path('/tmp/licensing-raw.log').read_text(errors='replace')
+          for secret in [os.environ.get('UNITY_PASSWORD',''), os.environ.get('UNITY_EMAIL','')]:
+              if secret: raw=raw.replace(secret,'<redacted>')
+          raw=re.sub(r'.*::add-mask::.*','<redacted add-mask line>',raw)
+          raw=re.sub(r'Response file not found .*','Response file parse error (redacted)',raw)
+          pathlib.Path('/tmp/unity-cli-activate.log').write_text(raw)
+          PYEOF
+          rm -f /tmp/licensing-raw.log
+          cat /tmp/unity-cli-activate.log
+          echo "direct licensing client activate exit=$CLI_EXIT" | tee -a /tmp/probe.txt
         continue-on-error: true
       - name: License activation attempts
         timeout-minutes: 8
@@ -115,6 +120,22 @@ jobs:
           tail -80 /tmp/unity-build.log 2>/dev/null | tee -a /tmp/probe.txt
           ls -la /tmp/ShellXcode 2>/dev/null | tee -a /tmp/probe.txt || echo "no Xcode project produced" | tee -a /tmp/probe.txt
         continue-on-error: true
+      - name: Scrub logs
+        if: always()
+        run: |
+          python3 - <<'PYEOF'
+          import os, pathlib, re, glob
+          secrets=[os.environ.get('UNITY_PASSWORD',''), os.environ.get('UNITY_EMAIL','')]
+          for name in glob.glob('/tmp/*.log')+['/tmp/probe.txt']:
+              p=pathlib.Path(name)
+              if not p.exists(): continue
+              t=p.read_text(errors='replace')
+              for secret in secrets:
+                  if secret: t=t.replace(secret,'<redacted>')
+              t=re.sub(r'.*::add-mask::.*','<redacted add-mask line>',t)
+              t=re.sub(r'Response file not found .*','Response file parse error (redacted)',t)
+              p.write_text(t)
+          PYEOF
       - name: Upload probe logs
         if: always()
         uses: actions/upload-artifact@v4

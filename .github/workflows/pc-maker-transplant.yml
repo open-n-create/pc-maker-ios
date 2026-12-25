@@ -107,7 +107,12 @@ jobs:
           mkdir -p $PROJ/Assets/Plugins/Stubs
           cat > $PROJ/Assets/Plugins/Stubs/OutlineSettings.cs <<'CS'
           using UnityEngine;
-          namespace NaughtyAttributes { }
+          namespace NaughtyAttributes {
+            [System.AttributeUsage(System.AttributeTargets.Field|System.AttributeTargets.Property)]
+            public class ShowIfAttribute : System.Attribute { public ShowIfAttribute(string c) {} public ShowIfAttribute(string c, object v) {} }
+            [System.AttributeUsage(System.AttributeTargets.Field|System.AttributeTargets.Property)]
+            public class HideIfAttribute : System.Attribute { public HideIfAttribute(string c) {} public HideIfAttribute(string c, object v) {} }
+          }
           namespace UnityFx.Outline {
             public class OutlineSettings : ScriptableObject {
               public float widthNormalize; public Color _outlineColor; public float _outlineWidth;

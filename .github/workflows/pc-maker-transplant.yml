@@ -89,7 +89,7 @@ jobs:
           sed -i '' 's/public static ShadowResolution/public static UnityEngine.Rendering.Universal.ShadowResolution/g; s/return (ShadowResolution)0/return (UnityEngine.Rendering.Universal.ShadowResolution)0/g' $PROJ/Assets/Plugins/Assembly-CSharp-firstpass/UnityGraphicsBullshit.cs
           # UnityLinker NRE fix: remove Cpp2IL dummy DLLs not referenced by scenes/source.
           # __Generated.dll is IL2CPP-internal (Unity.IL2CPP.Metadata) and must never ship.
-          for d in __Generated System.Runtime.CompilerServices.Unsafe NaughtyAttributes.Test Unity.Mathematics NativeGallery.Runtime; do rm -f "$PROJ/Assets/Plugins/$d.dll" "$PROJ/Assets/Plugins/$d.dll.meta"; done
+          for d in __Generated System.Runtime.CompilerServices.Unsafe NaughtyAttributes.Test NativeGallery.Runtime; do rm -f "$PROJ/Assets/Plugins/$d.dll" "$PROJ/Assets/Plugins/$d.dll.meta"; done
           ls $PROJ/Assets/Plugins/*.dll | tee -a /tmp/probe.txt
           cat > $PROJ/Assets/link.xml <<'XML'
           <linker>
@@ -105,6 +105,7 @@ jobs:
             <assembly fullname="Unity.RenderPipeline.Universal.ShaderLibrary" preserve="all"/>
             <assembly fullname="Unity.Timeline" preserve="all"/>
             <assembly fullname="Unity.Burst" preserve="all"/>
+            <assembly fullname="Unity.Mathematics" preserve="all"/>
           </linker>
           XML
           mkdir -p $PROJ/Assets/Editor

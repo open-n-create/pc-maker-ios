@@ -4,7 +4,7 @@ on:
 jobs:
   transplant:
     runs-on: macos-latest
-    timeout-minutes: 55
+    timeout-minutes: 100
     env:
       UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
       UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
@@ -171,7 +171,7 @@ jobs:
               PlayerSettings.SetManagedStrippingLevel(BuildTargetGroup.iOS, ManagedStrippingLevel.Disabled);
               PlayerSettings.stripEngineCode = false;
               var opts = new BuildPlayerOptions {
-                scenes = new string[]{"Assets/Scenes/SplashScreen.unity","Assets/Scenes/Menu Scene.unity"},
+                scenes = new string[]{"Assets/Scenes/SplashScreen.unity","Assets/Scenes/Menu Scene.unity","Assets/Scenes/Room 1 Scene.unity","Assets/Scenes/Room 2 Scene.unity"},
                 locationPathName = "/tmp/TransplantXcode",
                 target = BuildTarget.iOS,
                 options = BuildOptions.None };
@@ -263,8 +263,8 @@ jobs:
           print("GUID remap total refs rewritten:",total)
           print("unresolved dummy refs:",dict(unresolved))
           PYEOF
-      - name: Unity import + iOS build (Splash+Menu prototype)
-        timeout-minutes: 25
+      - name: Unity import + iOS build (all 4 scenes)
+        timeout-minutes: 35
         continue-on-error: true
         run: |
           UNITY_APP=$(find /Applications -maxdepth 6 -name "Unity.app" | head -1)
@@ -272,6 +272,35 @@ jobs:
           grep -E "BUILD RESULT|error CS|Scripts have compiler errors|Build completed|Exception" /tmp/unity-build.log | head -60 | tee -a /tmp/probe.txt
           ls /tmp/TransplantXcode 2>/dev/null | tee -a /tmp/probe.txt || echo "no Xcode project" | tee -a /tmp/probe.txt
           du -sh /tmp/TransplantXcode 2>/dev/null | tee -a /tmp/probe.txt || true
+      - name: xcodebuild unsigned + package IPA (proof only, not uploaded)
+        timeout-minutes: 45
+        continue-on-error: true
+        run: |
+          xcodebuild -version | tee -a /tmp/probe.txt
+          ls /tmp/TransplantXcode | tee -a /tmp/probe.txt
+          set -o pipefail
+          xcodebuild -project /tmp/TransplantXcode/Unity-iPhone.xcodeproj -scheme Unity-iPhone -configuration Release -sdk iphoneos -derivedDataPath /tmp/DerivedData CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > /tmp/xcodebuild.log 2>&1; echo "xcodebuild exit=$?" | tee -a /tmp/probe.txt
+          grep -E "BUILD SUCCEEDED|BUILD FAILED|error:|warning: .*deprecated" /tmp/xcodebuild.log | head -80 | tee -a /tmp/probe.txt || true
+          APP=$(find /tmp/DerivedData/Build/Products -maxdepth 2 -name "*.app" | head -1); echo "APP=$APP" | tee -a /tmp/probe.txt
+          if [ -n "$APP" ]; then
+            du -sh "$APP" | tee -a /tmp/probe.txt
+            ls "$APP" | head -40 | tee -a /tmp/probe.txt
+            plutil -p "$APP/Info.plist" | grep -E "CFBundleIdentifier|CFBundleExecutable|CFBundleDisplayName|CFBundleName|MinimumOSVersion" | tee -a /tmp/probe.txt || true
+            EXE=$(plutil -extract CFBundleExecutable raw "$APP/Info.plist" 2>/dev/null || echo "")
+            if [ -n "$EXE" ] && [ -f "$APP/$EXE" ]; then file "$APP/$EXE" | tee -a /tmp/probe.txt; ls -lh "$APP/$EXE" | tee -a /tmp/probe.txt; fi
+            ls "$APP/Frameworks" 2>/dev/null | tee -a /tmp/probe.txt || true
+            if [ -f "$APP/Frameworks/UnityFramework.framework/UnityFramework" ]; then file "$APP/Frameworks/UnityFramework.framework/UnityFramework" | tee -a /tmp/probe.txt; fi
+            ls "$APP/Data" 2>/dev/null | head -40 | tee -a /tmp/probe.txt || true
+            mkdir -p /tmp/Payload && cp -R "$APP" /tmp/Payload/
+            (cd /tmp && zip -qry /tmp/PCMaker-unsigned.ipa Payload)
+            ls -lh /tmp/PCMaker-unsigned.ipa | tee -a /tmp/probe.txt
+            shasum -a 256 /tmp/PCMaker-unsigned.ipa | tee -a /tmp/probe.txt
+            unzip -l /tmp/PCMaker-unsigned.ipa | head -30 | tee -a /tmp/probe.txt
+            echo "IPA_PROOF unsigned IPA packaged on runner, not uploaded (public repo, game assets)" | tee -a /tmp/probe.txt
+          else
+            echo "IPA_PROOF no .app produced" | tee -a /tmp/probe.txt
+            tail -120 /tmp/xcodebuild.log | tee -a /tmp/probe.txt
+          fi
       - name: Scrub logs
         if: always()
         run: |
@@ -289,6 +318,8 @@ jobs:
           tail -100 /tmp/unity-build.log > /tmp/unity-build-tail.log 2>/dev/null || true
           grep -B5 -A40 -E "ManagedStripped|NullReferenceException|UnityLinker" /tmp/unity-build.log 2>/dev/null | head -300 > /tmp/unity-build-context.log || true
           grep -E "error CS" /tmp/unity-build.log 2>/dev/null | head -100 > /tmp/compile-errors.log || true
+          tail -150 /tmp/xcodebuild.log > /tmp/xcodebuild-tail.log 2>/dev/null || true
+          grep -E "error:" /tmp/xcodebuild.log 2>/dev/null | head -100 > /tmp/xcode-errors.log || true
       - name: Upload logs only (no game assets)
         if: always()
         uses: actions/upload-artifact@v4
@@ -300,4 +331,6 @@ jobs:
             /tmp/unity-build-tail.log
             /tmp/unity-build-context.log
             /tmp/compile-errors.log
+            /tmp/xcodebuild-tail.log
+            /tmp/xcode-errors.log
           if-no-files-found: ignore

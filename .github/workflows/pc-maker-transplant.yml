@@ -363,13 +363,12 @@ jobs:
         run: |
           xcodebuild -version | tee -a /tmp/probe.txt
           ls /tmp/TransplantXcode | tee -a /tmp/probe.txt
-          set -o pipefail
           xcodebuild -project /tmp/TransplantXcode/Unity-iPhone.xcodeproj -scheme Unity-iPhone -configuration Release -sdk iphoneos -derivedDataPath /tmp/DerivedData CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > /tmp/xcodebuild.log 2>&1; echo "xcodebuild exit=$?" | tee -a /tmp/probe.txt
           grep -E "BUILD SUCCEEDED|BUILD FAILED|error:|warning: .*deprecated" /tmp/xcodebuild.log | head -80 | tee -a /tmp/probe.txt || true
           APP=$(find /tmp/DerivedData/Build/Products -maxdepth 2 -name "*.app" | head -1); echo "APP=$APP" | tee -a /tmp/probe.txt
           if [ -n "$APP" ]; then
             du -sh "$APP" | tee -a /tmp/probe.txt
-            ls "$APP" | head -40 | tee -a /tmp/probe.txt
+            ls "$APP" | head -40 | tee -a /tmp/probe.txt || true
             plutil -p "$APP/Info.plist" | grep -E "CFBundleIdentifier|CFBundleExecutable|CFBundleDisplayName|CFBundleName|MinimumOSVersion" | tee -a /tmp/probe.txt || true
             EXE=$(plutil -extract CFBundleExecutable raw "$APP/Info.plist" 2>/dev/null || echo "")
             if [ -n "$EXE" ] && [ -f "$APP/$EXE" ]; then file "$APP/$EXE" | tee -a /tmp/probe.txt; ls -lh "$APP/$EXE" | tee -a /tmp/probe.txt; fi
@@ -384,7 +383,7 @@ jobs:
             (cd /tmp && zip -qry /tmp/PCMaker-unsigned.ipa Payload)
             ls -lh /tmp/PCMaker-unsigned.ipa | tee -a /tmp/probe.txt
             shasum -a 256 /tmp/PCMaker-unsigned.ipa | tee -a /tmp/probe.txt
-            unzip -l /tmp/PCMaker-unsigned.ipa | head -30 | tee -a /tmp/probe.txt
+            unzip -l /tmp/PCMaker-unsigned.ipa | head -30 | tee -a /tmp/probe.txt || true
             echo "IPA_PROOF unsigned IPA packaged on runner" | tee -a /tmp/probe.txt
             python3 -m venv /tmp/zipvenv
             /tmp/zipvenv/bin/pip -q install pyzipper

@@ -62,14 +62,6 @@ jobs:
                   for f in files:
                       p=os.path.join(root,f); z.write(p,os.path.relpath(p,"/tmp/merged"))
           print("merged bytes",os.path.getsize("/tmp/pc-maker-merged.apk"))
-          icon_url=(v.get("icon",{}).get("original",{}) or {}).get("url","")
-          try:
-              req=urllib.request.Request(icon_url.replace("w=100","w=1024"),headers={"User-Agent":"Mozilla/5.0"})
-              open("/tmp/app-icon-original.png","wb").write(urllib.request.urlopen(req,timeout=60).read())
-          except Exception as e:
-              print("app icon download failed, fallback merged mipmap:",e)
-              import shutil; shutil.copy("/tmp/merged/res/mipmap-xxxhdpi-v4/app_icon.png","/tmp/app-icon-original.png")
-          print("app icon bytes",os.path.getsize("/tmp/app-icon-original.png"),"sha256",hashlib.sha256(open("/tmp/app-icon-original.png","rb").read()).hexdigest())
           PYEOF
       - name: AssetRipper export Unity project
         timeout-minutes: 12
@@ -224,7 +216,23 @@ jobs:
           pathlib.Path('/tmp/exported/ExportedProject/Assets/Shader/Unify_UniversalBlurForUI.shader').write_bytes(base64.b64decode('U2hhZGVyICJVbmlmeS9Vbml2ZXJzYWxCbHVyRm9yVUkiIHsKIFByb3BlcnRpZXMgeyBbUGVyUmVuZGVyZXJEYXRhXSBfTWFpblRleCAoIlNwcml0ZSBUZXh0dXJlIiwyRCk9IndoaXRlInt9CiAgX0NvbG9yICgiVGludCIsQ29sb3IpPSgxLDEsMSwxKQogIF9TdGVuY2lsQ29tcCAoIlN0ZW5jaWwgQ29tcGFyaXNvbiIsRmxvYXQpPTggX1N0ZW5jaWwgKCJTdGVuY2lsIElEIixGbG9hdCk9MAogIF9TdGVuY2lsT3AgKCJTdGVuY2lsIE9wZXJhdGlvbiIsRmxvYXQpPTAgX1N0ZW5jaWxXcml0ZU1hc2sgKCJTdGVuY2lsIFdyaXRlIE1hc2siLEZsb2F0KT0yNTUKICBfU3RlbmNpbFJlYWRNYXNrICgiU3RlbmNpbCBSZWFkIE1hc2siLEZsb2F0KT0yNTUgX0NvbG9yTWFzayAoIkNvbG9yIE1hc2siLEZsb2F0KT0xNQogIFtUb2dnbGUoVU5JVFlfVUlfQUxQSEFDTElQKV0gX1VzZVVJQWxwaGFDbGlwICgiVXNlIEFscGhhIENsaXAiLEZsb2F0KT0wIH0KIFN1YlNoYWRlciB7IFRhZ3MgeyAiUXVldWUiPSJUcmFuc3BhcmVudCIgIlJlbmRlclR5cGUiPSJUcmFuc3BhcmVudCIgIklnbm9yZVByb2plY3RvciI9IlRydWUiIH0KICBTdGVuY2lsIHsgUmVmIFtfU3RlbmNpbF0gQ29tcCBbX1N0ZW5jaWxDb21wXSBQYXNzIFtfU3RlbmNpbE9wXSBSZWFkTWFzayBbX1N0ZW5jaWxSZWFkTWFza10gV3JpdGVNYXNrIFtfU3RlbmNpbFdyaXRlTWFza10gfQogIEN1bGwgT2ZmIExpZ2h0aW5nIE9mZiBaV3JpdGUgT2ZmIFpUZXN0IFt1bml0eV9HVUlaVGVzdE1vZGVdIEJsZW5kIFNyY0FscGhhIE9uZU1pbnVzU3JjQWxwaGEgQ29sb3JNYXNrIFtfQ29sb3JNYXNrXQogIFBhc3MgeyBDR1BST0dSQU0KICAgI3ByYWdtYSB2ZXJ0ZXggdmVydAogICAjcHJhZ21hIGZyYWdtZW50IGZyYWcKICAgI3ByYWdtYSBtdWx0aV9jb21waWxlX2xvY2FsIF8gVU5JVFlfVUlfQUxQSEFDTElQCiAgICNpbmNsdWRlICJVbml0eUNHLmNnaW5jIgogICAjaW5jbHVkZSAiVW5pdHlVSS5jZ2luYyIKICAgc2FtcGxlcjJEIF9NYWluVGV4OyBmbG9hdDQgX01haW5UZXhfVGV4ZWxTaXplOyBmaXhlZDQgX0NvbG9yOyBmbG9hdDQgX0NsaXBSZWN0OwogICBzdHJ1Y3QgYXBwZGF0YXtmbG9hdDQgdmVydGV4OlBPU0lUSU9OOyBmbG9hdDQgY29sb3I6Q09MT1I7IGZsb2F0MiB1djpURVhDT09SRDA7fTsKICAgc3RydWN0IHYyZntmbG9hdDQgcG9zOlNWX1BPU0lUSU9OOyBmaXhlZDQgY29sb3I6Q09MT1I7IGZsb2F0MiB1djpURVhDT09SRDA7IGZsb2F0NCB3cDpURVhDT09SRDE7fTsKICAgdjJmIHZlcnQoYXBwZGF0YSB2KXt2MmYgbztvLnBvcz1Vbml0eU9iamVjdFRvQ2xpcFBvcyh2LnZlcnRleCk7by5jb2xvcj12LmNvbG9yKl9Db2xvcjtvLnV2PXYudXY7by53cD12LnZlcnRleDtyZXR1cm4gbzt9CiAgIGZpeGVkNCBmcmFnKHYyZiBpKTpTVl9UYXJnZXR7CiAgICAgZmxvYXQyIGQ9X01haW5UZXhfVGV4ZWxTaXplLnh5KjIuMDsgZml4ZWQ0IGM9Zml4ZWQ0KDAsMCwwLDApOwogICAgIGMrPXRleDJEKF9NYWluVGV4LGkudXYpKjQuMDsKICAgICBjKz10ZXgyRChfTWFpblRleCxpLnV2K2Zsb2F0MihkLngsMCkpKjIuMDsgYys9dGV4MkQoX01haW5UZXgsaS51di1mbG9hdDIoZC54LDApKSoyLjA7CiAgICAgYys9dGV4MkQoX01haW5UZXgsaS51ditmbG9hdDIoMCxkLnkpKSoyLjA7IGMrPXRleDJEKF9NYWluVGV4LGkudXYtZmxvYXQyKDAsZC55KSkqMi4wOwogICAgIGMrPXRleDJEKF9NYWluVGV4LGkudXYrZCk7IGMrPXRleDJEKF9NYWluVGV4LGkudXYtZCk7CiAgICAgYys9dGV4MkQoX01haW5UZXgsaS51ditmbG9hdDIoZC54LC1kLnkpKTsgYys9dGV4MkQoX01haW5UZXgsaS51ditmbG9hdDIoLWQueCxkLnkpKTsKICAgICBjLz0xNi4wOyBjKj1pLmNvbG9yOwogICAgIGMuYSo9VW5pdHlHZXQyRENsaXBwaW5nKGkud3AueHksX0NsaXBSZWN0KTsKICAgICAjaWZkZWYgVU5JVFlfVUlfQUxQSEFDTElQCiAgICAgY2xpcChjLmEtMC4wMDEpOwogICAgICNlbmRpZgogICAgIHJldHVybiBjOyB9CiAgIEVORENHIH0gfSB9Cg=='))
           print('custom shaders recreated: 5')
           PYEOF
-          cp /tmp/app-icon-original.png $PROJ/Assets/AppIcon.png
+          python3 -m venv /tmp/iconvenv && /tmp/iconvenv/bin/pip -q install Pillow || true
+          /tmp/iconvenv/bin/python - <<'PYEOF' || cp /tmp/merged/res/mipmap-xxxhdpi-v4/app_icon.png $PROJ/Assets/AppIcon.png
+          from PIL import Image
+          import math,hashlib,os
+          src='/tmp/merged/res/mipmap-xxxhdpi-v4/app_icon.png'
+          icon=Image.open(src).convert('RGBA').resize((1024,1024),Image.LANCZOS)
+          small=Image.new('RGB',(256,256)); px=small.load()
+          for y in range(256):
+           for x in range(256):
+            d=min(1.0,math.hypot(x-127.5,y-127.5)/180.0)
+            px[x,y]=tuple(round(a+(b-a)*d) for a,b in zip((58,59,63),(28,29,32)))
+          bg=small.resize((1024,1024),Image.BILINEAR).convert('RGBA')
+          bg.alpha_composite(icon)
+          out='/tmp/exported/ExportedProject/Assets/AppIcon.png'
+          bg.convert('RGB').save(out)
+          print('app icon generated from merged APK',os.path.getsize(out),hashlib.sha256(open(out,'rb').read()).hexdigest())
+          PYEOF
           ls -lh $PROJ/Assets/AppIcon.png | tee -a /tmp/probe.txt
           mkdir -p $PROJ/Assets/Editor
           cat > $PROJ/Assets/Editor/BuildTransplant.cs <<'CS'

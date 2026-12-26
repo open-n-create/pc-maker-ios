@@ -63,11 +63,13 @@ jobs:
                       p=os.path.join(root,f); z.write(p,os.path.relpath(p,"/tmp/merged"))
           print("merged bytes",os.path.getsize("/tmp/pc-maker-merged.apk"))
           icon_url=(v.get("icon",{}).get("original",{}) or {}).get("url","")
-          if icon_url:
-              urllib.request.urlretrieve(icon_url.replace("w=100","w=1024"),"/tmp/app-icon-original.png")
-              print("app icon bytes",os.path.getsize("/tmp/app-icon-original.png"),"sha256",hashlib.sha256(open("/tmp/app-icon-original.png","rb").read()).hexdigest())
-          else:
-              print("app icon URL missing")
+          try:
+              req=urllib.request.Request(icon_url.replace("w=100","w=1024"),headers={"User-Agent":"Mozilla/5.0"})
+              open("/tmp/app-icon-original.png","wb").write(urllib.request.urlopen(req,timeout=60).read())
+          except Exception as e:
+              print("app icon download failed, fallback merged mipmap:",e)
+              import shutil; shutil.copy("/tmp/merged/res/mipmap-xxxhdpi-v4/app_icon.png","/tmp/app-icon-original.png")
+          print("app icon bytes",os.path.getsize("/tmp/app-icon-original.png"),"sha256",hashlib.sha256(open("/tmp/app-icon-original.png","rb").read()).hexdigest())
           PYEOF
       - name: AssetRipper export Unity project
         timeout-minutes: 12

@@ -388,16 +388,16 @@ jobs:
             echo "IPA_PROOF unsigned IPA packaged on runner" | tee -a /tmp/probe.txt
             python3 -m venv /tmp/zipvenv
             /tmp/zipvenv/bin/pip -q install pyzipper
-            /tmp/zipvenv/bin/python - <<'PYEOF'
-            import os,pyzipper
-            pw=os.environ.get('IPA_ZIP_PASSWORD','')
-            assert len(pw)>=32, 'IPA_ZIP_PASSWORD missing/short'
-            with pyzipper.AESZipFile('/tmp/PCMakerLegacy-unsigned-ipa.zip','w',compression=pyzipper.ZIP_STORED,encryption=pyzipper.WZ_AES) as z:
-                z.setpassword(pw.encode())
-                z.setencryption(pyzipper.WZ_AES,nbits=256)
-                z.write('/tmp/PCMaker-unsigned.ipa','PCMakerLegacy-unsigned.ipa')
-            print('encrypted zip written')
-            PYEOF
+          /tmp/zipvenv/bin/python - <<'PYEOF'
+          import os,pyzipper
+          pw=os.environ.get('IPA_ZIP_PASSWORD','')
+          assert len(pw)>=32, 'IPA_ZIP_PASSWORD missing/short'
+          with pyzipper.AESZipFile('/tmp/PCMakerLegacy-unsigned-ipa.zip','w',compression=pyzipper.ZIP_STORED,encryption=pyzipper.WZ_AES) as z:
+              z.setpassword(pw.encode())
+              z.setencryption(pyzipper.WZ_AES,nbits=256)
+              z.write('/tmp/PCMaker-unsigned.ipa','PCMakerLegacy-unsigned.ipa')
+          print('encrypted zip written')
+          PYEOF
             ls -lh /tmp/PCMakerLegacy-unsigned-ipa.zip | tee -a /tmp/probe.txt
             shasum -a 256 /tmp/PCMakerLegacy-unsigned-ipa.zip | tee -a /tmp/probe.txt
             echo "ENCRYPTED_IPA_ZIP AES-256 password zip packaged for artifact upload" | tee -a /tmp/probe.txt

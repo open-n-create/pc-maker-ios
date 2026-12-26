@@ -4,7 +4,7 @@ on:
 jobs:
   transplant:
     runs-on: macos-latest
-    timeout-minutes: 100
+    timeout-minutes: 180
     env:
       UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
       UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
@@ -358,7 +358,7 @@ jobs:
           ls /tmp/TransplantXcode 2>/dev/null | tee -a /tmp/probe.txt || echo "no Xcode project" | tee -a /tmp/probe.txt
           du -sh /tmp/TransplantXcode 2>/dev/null | tee -a /tmp/probe.txt || true
       - name: xcodebuild unsigned + package IPA + AES-256 password zip
-        timeout-minutes: 45
+        timeout-minutes: 90
         continue-on-error: true
         run: |
           xcodebuild -version | tee -a /tmp/probe.txt

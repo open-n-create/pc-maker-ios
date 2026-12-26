@@ -8,6 +8,7 @@ jobs:
     env:
       UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
       UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+      IPA_ZIP_PASSWORD: ${{ secrets.IPA_ZIP_PASSWORD }}
     steps:
       - name: Download Unity 2022.3.62f3 + iOS module
         timeout-minutes: 15
@@ -30,7 +31,7 @@ jobs:
           python3 - <<'PYEOF'
           import os,pathlib,re
           raw=pathlib.Path('/tmp/licensing-raw.log').read_text(errors='replace')
-          for s in [os.environ.get('UNITY_EMAIL',''),os.environ.get('UNITY_PASSWORD','')]:
+          for s in [os.environ.get('UNITY_EMAIL',''),os.environ.get('UNITY_PASSWORD',''),os.environ.get('IPA_ZIP_PASSWORD','')]:
               if s: raw=raw.replace(s,'<redacted>')
           raw=re.sub(r'.*::add-mask::.*','<redacted>',raw)
           pathlib.Path('/tmp/unity-activate.log').write_text(raw)
@@ -328,7 +329,7 @@ jobs:
           grep -E "BUILD RESULT|error CS|Scripts have compiler errors|Build completed|Exception" /tmp/unity-build.log | head -60 | tee -a /tmp/probe.txt
           ls /tmp/TransplantXcode 2>/dev/null | tee -a /tmp/probe.txt || echo "no Xcode project" | tee -a /tmp/probe.txt
           du -sh /tmp/TransplantXcode 2>/dev/null | tee -a /tmp/probe.txt || true
-      - name: xcodebuild unsigned + package IPA (proof only, not uploaded)
+      - name: xcodebuild unsigned + package IPA + AES-256 password zip
         timeout-minutes: 45
         continue-on-error: true
         run: |
@@ -352,7 +353,22 @@ jobs:
             ls -lh /tmp/PCMaker-unsigned.ipa | tee -a /tmp/probe.txt
             shasum -a 256 /tmp/PCMaker-unsigned.ipa | tee -a /tmp/probe.txt
             unzip -l /tmp/PCMaker-unsigned.ipa | head -30 | tee -a /tmp/probe.txt
-            echo "IPA_PROOF unsigned IPA packaged on runner, not uploaded (public repo, game assets)" | tee -a /tmp/probe.txt
+            echo "IPA_PROOF unsigned IPA packaged on runner" | tee -a /tmp/probe.txt
+            python3 -m venv /tmp/zipvenv
+            /tmp/zipvenv/bin/pip -q install pyzipper
+            /tmp/zipvenv/bin/python - <<'PYEOF'
+            import os,pyzipper
+            pw=os.environ.get('IPA_ZIP_PASSWORD','')
+            assert len(pw)>=32, 'IPA_ZIP_PASSWORD missing/short'
+            with pyzipper.AESZipFile('/tmp/PCMakerLegacy-unsigned-ipa.zip','w',compression=pyzipper.ZIP_STORED,encryption=pyzipper.WZ_AES) as z:
+                z.setpassword(pw.encode())
+                z.setencryption(pyzipper.WZ_AES,nbits=256)
+                z.write('/tmp/PCMaker-unsigned.ipa','PCMakerLegacy-unsigned.ipa')
+            print('encrypted zip written')
+            PYEOF
+            ls -lh /tmp/PCMakerLegacy-unsigned-ipa.zip | tee -a /tmp/probe.txt
+            shasum -a 256 /tmp/PCMakerLegacy-unsigned-ipa.zip | tee -a /tmp/probe.txt
+            echo "ENCRYPTED_IPA_ZIP AES-256 password zip packaged for artifact upload" | tee -a /tmp/probe.txt
           else
             echo "IPA_PROOF no .app produced" | tee -a /tmp/probe.txt
             tail -120 /tmp/xcodebuild.log | tee -a /tmp/probe.txt
@@ -366,7 +382,7 @@ jobs:
               p=pathlib.Path(name)
               if not p.exists(): continue
               t=p.read_text(errors='replace')
-              for s in [os.environ.get('UNITY_EMAIL',''),os.environ.get('UNITY_PASSWORD','')]:
+              for s in [os.environ.get('UNITY_EMAIL',''),os.environ.get('UNITY_PASSWORD',''),os.environ.get('IPA_ZIP_PASSWORD','')]:
                   if s: t=t.replace(s,'<redacted>')
               t=re.sub(r'.*::add-mask::.*','<redacted>',t)
               p.write_text(t)
@@ -390,3 +406,11 @@ jobs:
             /tmp/xcodebuild-tail.log
             /tmp/xcode-errors.log
           if-no-files-found: ignore
+      - name: Upload AES-256 password-zipped IPA
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pc-maker-ipa-encrypted
+          path: /tmp/PCMakerLegacy-unsigned-ipa.zip
+          if-no-files-found: error
+          retention-days: 3

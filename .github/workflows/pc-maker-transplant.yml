@@ -361,13 +361,14 @@ jobs:
         timeout-minutes: 90
         continue-on-error: true
         run: |
+          set +e
           xcodebuild -version | tee -a /tmp/probe.txt
           ls /tmp/TransplantXcode | tee -a /tmp/probe.txt
           xcodebuild -project /tmp/TransplantXcode/Unity-iPhone.xcodeproj -scheme Unity-iPhone -configuration Release -sdk iphoneos -derivedDataPath /tmp/DerivedData CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > /tmp/xcodebuild.log 2>&1; echo "xcodebuild exit=$?" | tee -a /tmp/probe.txt
           grep -E "BUILD SUCCEEDED|BUILD FAILED|error:|warning: .*deprecated" /tmp/xcodebuild.log | head -80 | tee -a /tmp/probe.txt || true
           APP=$(find /tmp/DerivedData/Build/Products -maxdepth 2 -name "*.app" | head -1); echo "APP=$APP" | tee -a /tmp/probe.txt
           if [ -n "$APP" ]; then
-            du -sh "$APP" | tee -a /tmp/probe.txt
+            echo "stage du" | tee -a /tmp/probe.txt; du -sh "$APP" 2>&1 | tee -a /tmp/probe.txt; echo "du exit=$?" | tee -a /tmp/probe.txt
             ls "$APP" | head -40 | tee -a /tmp/probe.txt || true
             plutil -p "$APP/Info.plist" | grep -E "CFBundleIdentifier|CFBundleExecutable|CFBundleDisplayName|CFBundleName|MinimumOSVersion" | tee -a /tmp/probe.txt || true
             EXE=$(plutil -extract CFBundleExecutable raw "$APP/Info.plist" 2>/dev/null || echo "")
@@ -379,8 +380,8 @@ jobs:
             ls -lh "$APP"/*.png "$APP"/Assets.car 2>/dev/null | tee -a /tmp/probe.txt || true
             plutil -p "$APP/Info.plist" | grep -A8 -E "CFBundleIcons|CFBundleIconFiles" | tee -a /tmp/probe.txt || true
             ls -lh /tmp/TransplantXcode/Unity-iPhone/Images.xcassets/AppIcon.appiconset/ 2>/dev/null | tee -a /tmp/probe.txt || true
-            mkdir -p /tmp/Payload && cp -R "$APP" /tmp/Payload/
-            (cd /tmp && zip -qry /tmp/PCMaker-unsigned.ipa Payload)
+            echo "stage payload copy" | tee -a /tmp/probe.txt; mkdir -p /tmp/Payload && cp -R "$APP" /tmp/Payload/; echo "copy exit=$?" | tee -a /tmp/probe.txt
+            echo "stage zip ipa" | tee -a /tmp/probe.txt; (cd /tmp && zip -qry /tmp/PCMaker-unsigned.ipa Payload); echo "zip exit=$?" | tee -a /tmp/probe.txt
             ls -lh /tmp/PCMaker-unsigned.ipa | tee -a /tmp/probe.txt
             shasum -a 256 /tmp/PCMaker-unsigned.ipa | tee -a /tmp/probe.txt
             unzip -l /tmp/PCMaker-unsigned.ipa | head -30 | tee -a /tmp/probe.txt || true
